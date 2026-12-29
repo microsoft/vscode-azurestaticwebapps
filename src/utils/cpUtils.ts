@@ -39,7 +39,7 @@ export namespace cpUtils {
             workingDirectory = workingDirectory || os.tmpdir();
             const options: cp.SpawnOptions = {
                 cwd: workingDirectory,
-                shell: true
+                shell: false
             };
             const childProc: cp.ChildProcess = cp.spawn(command, args, options);
 
@@ -83,11 +83,4 @@ export namespace cpUtils {
         formattedArgs: string;
     }
 
-    const quotationMark: string = process.platform === 'win32' ? '"' : '\'';
-    /**
-     * Ensures spaces and special characters (most notably $) are preserved
-     */
-    export function wrapArgInQuotes(arg: string): string {
-        return quotationMark + arg + quotationMark;
-    }
 }

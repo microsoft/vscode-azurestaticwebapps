@@ -23,10 +23,16 @@ export class RemoteShortnameStep extends AzureWizardPromptStep<IStaticWebAppWiza
                 if (value.length === 0) {
                     return localize('invalidLength', 'The name must be at least 1 character.');
                 } else {
+                    // eslint-disable-next-line no-control-regex
+                    const hasControlCharacters: boolean = /[\u0000-\u001f\u007f]/.test(value);
+                    if (value.startsWith('-') || hasControlCharacters) {
+                        return localize('notValid', '"{0}" is not a valid remote shortname.', value);
+                    }
+
                     // remotes have same naming rules as branches
                     // https://stackoverflow.com/questions/41461152/which-characters-are-illegal-within-a-git-remote-name
                     try {
-                        await cpUtils.executeCommand(undefined, context.uri?.fsPath, 'git', 'check-ref-format', '--branch', cpUtils.wrapArgInQuotes(value));
+                        await cpUtils.executeCommand(undefined, context.uri?.fsPath, 'git', 'check-ref-format', '--branch', value);
                     } catch (err) {
                         if (/is not a valid branch name/g.test(parseError(err).message)) {
                             return localize('notValid', '"{0}" is not a valid remote shortname.', value);

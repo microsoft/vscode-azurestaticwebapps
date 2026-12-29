@@ -2,6 +2,9 @@
     "configurations": {
         "app": {
             "context": "./src"
+        },
+        "--run=BENIGN_FLAG": {
+            "context": "./src"
         }
     }
 }
