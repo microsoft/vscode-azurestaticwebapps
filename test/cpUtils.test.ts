@@ -12,7 +12,7 @@ suite('cpUtils', () => {
         const result = await cpUtils.tryExecuteCommand(
             undefined,
             undefined,
-            process.execPath,
+            'node',
             '-e',
             'process.stdout.write(process.argv[1])',
             argument
