@@ -8,6 +8,8 @@ import * as path from 'path';
 import { CancellationToken, commands, debug, DebugConfiguration, DebugConfigurationProvider, MessageItem, Uri, WorkspaceFolder } from "vscode";
 import { buildPresets } from "../buildPresets/buildPresets";
 import { IBuildPreset } from '../buildPresets/IBuildPreset';
+import { getFolderContainingDbConfigFile } from "../cli/dab";
+import { areSupportedPaths, isSupportedConfigName } from "../cli/swaTaskArgs";
 import { tryGetStaticWebAppsCliConfig } from "../cli/tryGetStaticWebAppsCliConfig";
 import { validateSwaCliInstalled } from '../commands/cli/validateSwaCliInstalled';
 import { tryGetApiLocations } from '../commands/createStaticWebApp/tryGetApiLocations';
@@ -28,10 +30,14 @@ export class StaticWebAppDebugProvider implements DebugConfigurationProvider {
             const swaCliConfigFile = await tryGetStaticWebAppsCliConfig(folder.uri);
             if (swaCliConfigFile) {
                 context.telemetry.measurements.configsCount = Object.entries(swaCliConfigFile?.configurations ?? []).length;
-                result.push(...Object.entries(swaCliConfigFile?.configurations ?? []).map(([name, options]) => this.createDebugConfiguration(name, options.appLocation, swaCliConfigFileName)));
+                // Only offer configurations that SwaTaskProvider creates a matching preLaunchTask for
+                result.push(...Object.entries(swaCliConfigFile?.configurations ?? [])
+                    .filter(([name]) => isSupportedConfigName(name))
+                    .map(([name, options]) => this.createDebugConfiguration(name, options.appLocation, swaCliConfigFileName)));
             }
 
             const appFolders = await detectAppFoldersInWorkspace(context, folder);
+            const dbConfigDirPath = await getFolderContainingDbConfigFile(folder);
             context.telemetry.measurements.appCount = appFolders.length;
             const foundPresets: IBuildPreset[] = [];
             appFolders.forEach((appFolder) => {
@@ -39,7 +45,11 @@ export class StaticWebAppDebugProvider implements DebugConfigurationProvider {
 
                 if (buildPreset) {
                     foundPresets.push(buildPreset);
-                    result.push(this.createDebugConfiguration(path.basename(appFolder.uri.fsPath), path.relative(folder.uri.fsPath, appFolder.uri.fsPath)));
+
+                    const appLocation = path.relative(folder.uri.fsPath, appFolder.uri.fsPath);
+                    if (areSupportedPaths(appLocation, dbConfigDirPath)) {
+                        result.push(this.createDebugConfiguration(path.basename(appFolder.uri.fsPath), appLocation));
+                    }
                 }
             });
 

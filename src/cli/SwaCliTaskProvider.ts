@@ -5,13 +5,14 @@
 
 import { AzExtFsExtra, callWithTelemetryAndErrorHandling, IActionContext } from "@microsoft/vscode-azext-utils";
 import * as path from 'path';
-import { Task, TaskProvider, workspace, WorkspaceFolder } from "vscode";
+import { ShellQuotedString, Task, TaskProvider, workspace, WorkspaceFolder } from "vscode";
 import { buildPresets } from "../buildPresets/buildPresets";
 import { tryGetApiLocations } from "../commands/createStaticWebApp/tryGetApiLocations";
 import { funcAddress } from "../constants";
 import { detectAppFoldersInWorkspace } from '../utils/detectorUtils';
 import { SwaShellExecution, SwaTask } from "../vsCodeConfig/tasks";
 import { getFolderContainingDbConfigFile } from "./dab";
+import { areSupportedPaths, isSupportedConfigName, quoteArg } from "./swaTaskArgs";
 import { SWACLIOptions, tryGetStaticWebAppsCliConfig } from "./tryGetStaticWebAppsCliConfig";
 
 export class SwaTaskProvider implements TaskProvider {
@@ -57,11 +58,13 @@ export class SwaTaskProvider implements TaskProvider {
         appFolders.forEach((appFolder) => {
             const buildPreset = buildPresets.find((preset) => appFolder.frameworks.find((info) => info.framework === preset.displayName));
 
-            if (buildPreset) {
+            const appLocation = path.relative(workspaceFolder.uri.fsPath, appFolder.uri.fsPath);
+
+            if (buildPreset && areSupportedPaths(appLocation, dbConfigDirPath)) {
                 tasks.push(this.createSwaCliTask(workspaceFolder, `start ${path.basename(appFolder.uri.fsPath)}`, {
                     context: `http://localhost:${buildPreset.port}`,
                     ...(apiLocations?.length ? { apiLocation: funcAddress } : {}),
-                    appLocation: path.relative(workspaceFolder.uri.fsPath, appFolder.uri.fsPath),
+                    appLocation,
                     run: buildPreset.startCommand ?? 'npm start',
                     ...(dbConfigDirPath ? { dataApiLocation: dbConfigDirPath } : {})
                 }));
@@ -76,7 +79,7 @@ export class SwaTaskProvider implements TaskProvider {
 
         const swaCliConfigFile = await tryGetStaticWebAppsCliConfig(workspaceFolder?.uri);
         if (swaCliConfigFile && swaCliConfigFile.configurations) {
-            Object.keys(swaCliConfigFile.configurations).forEach((configurationName: string) => {
+            Object.keys(swaCliConfigFile.configurations).filter(isSupportedConfigName).forEach((configurationName: string) => {
                 tasks.push(this.createSwaConfigTask(workspaceFolder, configurationName));
             });
 
@@ -90,15 +93,10 @@ export class SwaTaskProvider implements TaskProvider {
     }
 
     private createSwaConfigTask(workspaceFolder: WorkspaceFolder, configurationName?: string): Task {
-        const args: string[] = ['start'];
-        if (configurationName) {
-            args.push(configurationName);
-        }
-
         return new SwaTask(
             workspaceFolder,
-            args.join(' '),
-            new SwaShellExecution(args)
+            configurationName ? `start ${configurationName}` : 'start',
+            new SwaShellExecution(configurationName ? ['start', quoteArg(configurationName)] : ['start'])
         );
     }
 
@@ -113,13 +111,13 @@ export class SwaTaskProvider implements TaskProvider {
             return args;
         };
 
-        const args: string[] = [
+        const args: (string | ShellQuotedString)[] = [
             'start',
             ...(options.context ? [options.context] : []),
-            ...addArg(options, 'appLocation', 'app-location'),
+            ...(options.appLocation ? ['--app-location', quoteArg(options.appLocation)] : []),
             ...addArg(options, 'apiLocation', 'api-location'),
             ...addArg(options, 'run', 'run'),
-            ...addArg(options, 'dataApiLocation', 'data-api-location'),
+            ...(options.dataApiLocation ? ['--data-api-location', quoteArg(options.dataApiLocation)] : []),
             // Increase devserver timeout to 3x default. See https://github.com/microsoft/vscode-azurestaticwebapps/issues/574#issuecomment-965590774
             '--devserver-timeout=90000'
         ];
