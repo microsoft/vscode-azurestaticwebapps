@@ -126,13 +126,15 @@ suite('SWA task provider', async () => {
             assert.deepStrictEqual(preLaunchTasks, ['swa: start my(app)']);
         });
 
-        test('skips names with % on Windows only', () => {
+        test('skips names with cmd.exe special characters on Windows only', () => {
+            const names = ['100%', 'R&D', 'a|b', 'a<b', 'a>b', 'a^b'];
             const platform = Object.getOwnPropertyDescriptor(process, 'platform') as PropertyDescriptor;
             try {
                 Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
-                assert.strictEqual(isSupportedConfigName('100%'), false);
+                assert.deepStrictEqual(names.filter(isSupportedConfigName), []);
+                assert.strictEqual(isSupportedConfigName('my(app)'), true);
                 Object.defineProperty(process, 'platform', { ...platform, value: 'linux' });
-                assert.strictEqual(isSupportedConfigName('100%'), true);
+                assert.deepStrictEqual(names.filter(isSupportedConfigName), names);
             } finally {
                 Object.defineProperty(process, 'platform', platform);
             }

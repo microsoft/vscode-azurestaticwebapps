@@ -12,6 +12,11 @@ import { ext } from "../extensionVariables";
  */
 const unsupportedText: RegExp = /['"\u2018-\u201F\p{Cc}]|\\$|\$\{/u;
 
+/**
+ * cmd.exe expands `%NAME%` even inside quotes, and PowerShell can drop the quotes around the others when it runs `swa.cmd`.
+ */
+const unsupportedWindowsText: RegExp = /[%&|<>^]/;
+
 const loggedMessages = new Set<string>();
 
 export function quoteArg(value: string): ShellQuotedString {
@@ -50,7 +55,5 @@ export function logSkipped(message: string): void {
 }
 
 function isSupportedText(text: string): boolean {
-    // cmd.exe expands `%NAME%` even inside quotes
-    const hasCmdVariable = process.platform === 'win32' && text.includes('%');
-    return !hasCmdVariable && !unsupportedText.test(text);
+    return !unsupportedText.test(text) && !(process.platform === 'win32' && unsupportedWindowsText.test(text));
 }
