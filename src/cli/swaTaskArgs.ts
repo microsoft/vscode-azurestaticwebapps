@@ -4,12 +4,15 @@
 *--------------------------------------------------------------------------------------------*/
 
 import { ShellQuotedString, ShellQuoting } from "vscode";
+import { ext } from "../extensionVariables";
 
 /**
  * Text that VS Code can't pass to a task unchanged: quotes (PowerShell also treats curly quotes as quotes),
- * control characters, and `${`, which starts a task variable.
+ * control characters, a trailing backslash, which can escape the closing quote, and `${`, which starts a variable.
  */
-const unsupportedText: RegExp = /['"\u2018-\u201F\p{Cc}]|\$\{/u;
+const unsupportedText: RegExp = /['"\u2018-\u201F\p{Cc}]|\\$|\$\{/u;
+
+const loggedMessages = new Set<string>();
 
 export function quoteArg(value: string): ShellQuotedString {
     return { value, quoting: ShellQuoting.Strong };
@@ -19,12 +22,35 @@ export function quoteArg(value: string): ShellQuotedString {
  * Whether a task can pass this configuration name to `swa start`. The CLI parses a leading `-` as an option.
  */
 export function isSupportedConfigName(name: string): boolean {
-    return !name.startsWith('-') && !unsupportedText.test(name);
+    return !name.startsWith('-') && isSupportedText(name);
 }
 
 /**
  * Whether a task can pass all of these paths to `swa start`. Paths that aren't set are ignored.
  */
 export function areSupportedPaths(...paths: (string | undefined)[]): boolean {
-    return paths.every(p => !p || !unsupportedText.test(p));
+    return paths.every(p => !p || isSupportedText(p));
+}
+
+/**
+ * Whether VS Code would replace part of this text when it resolves variables such as `${workspaceFolder}`.
+ */
+export function hasVariable(text: string): boolean {
+    return text.includes('${');
+}
+
+/**
+ * Logs why a task or debug configuration isn't offered. VS Code asks for them often, so each message is logged once.
+ */
+export function logSkipped(message: string): void {
+    if (!loggedMessages.has(message)) {
+        loggedMessages.add(message);
+        ext.outputChannel.appendLog(message);
+    }
+}
+
+function isSupportedText(text: string): boolean {
+    // cmd.exe expands `%NAME%` even inside quotes
+    const hasCmdVariable = process.platform === 'win32' && text.includes('%');
+    return !hasCmdVariable && !unsupportedText.test(text);
 }

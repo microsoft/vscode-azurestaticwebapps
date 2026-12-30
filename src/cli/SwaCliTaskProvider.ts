@@ -8,11 +8,12 @@ import * as path from 'path';
 import { ShellQuotedString, Task, TaskProvider, workspace, WorkspaceFolder } from "vscode";
 import { buildPresets } from "../buildPresets/buildPresets";
 import { tryGetApiLocations } from "../commands/createStaticWebApp/tryGetApiLocations";
-import { funcAddress } from "../constants";
+import { funcAddress, swaCliConfigFileName } from "../constants";
 import { detectAppFoldersInWorkspace } from '../utils/detectorUtils';
+import { localize } from '../utils/localize';
 import { SwaShellExecution, SwaTask } from "../vsCodeConfig/tasks";
 import { getFolderContainingDbConfigFile } from "./dab";
-import { areSupportedPaths, isSupportedConfigName, quoteArg } from "./swaTaskArgs";
+import { areSupportedPaths, isSupportedConfigName, logSkipped, quoteArg } from "./swaTaskArgs";
 import { SWACLIOptions, tryGetStaticWebAppsCliConfig } from "./tryGetStaticWebAppsCliConfig";
 
 export class SwaTaskProvider implements TaskProvider {
@@ -60,7 +61,11 @@ export class SwaTaskProvider implements TaskProvider {
 
             const appLocation = path.relative(workspaceFolder.uri.fsPath, appFolder.uri.fsPath);
 
-            if (buildPreset && areSupportedPaths(appLocation, dbConfigDirPath)) {
+            if (!buildPreset) {
+                return;
+            }
+
+            if (areSupportedPaths(appLocation, dbConfigDirPath)) {
                 tasks.push(this.createSwaCliTask(workspaceFolder, `start ${path.basename(appFolder.uri.fsPath)}`, {
                     context: `http://localhost:${buildPreset.port}`,
                     ...(apiLocations?.length ? { apiLocation: funcAddress } : {}),
@@ -68,6 +73,9 @@ export class SwaTaskProvider implements TaskProvider {
                     run: buildPreset.startCommand ?? 'npm start',
                     ...(dbConfigDirPath ? { dataApiLocation: dbConfigDirPath } : {})
                 }));
+            } else {
+                const paths = [appLocation, dbConfigDirPath].filter(p => !areSupportedPaths(p)).map(p => JSON.stringify(p)).join(', ');
+                logSkipped(localize('skippedAppFolder', 'Skipped the SWA task for app folder "{0}" in "{1}" because these paths contain characters that can\'t be passed to a task: {2}', path.basename(appFolder.uri.fsPath), workspaceFolder.name, paths));
             }
         });
 
@@ -79,8 +87,12 @@ export class SwaTaskProvider implements TaskProvider {
 
         const swaCliConfigFile = await tryGetStaticWebAppsCliConfig(workspaceFolder?.uri);
         if (swaCliConfigFile && swaCliConfigFile.configurations) {
-            Object.keys(swaCliConfigFile.configurations).filter(isSupportedConfigName).forEach((configurationName: string) => {
-                tasks.push(this.createSwaConfigTask(workspaceFolder, configurationName));
+            Object.keys(swaCliConfigFile.configurations).forEach((configurationName: string) => {
+                if (isSupportedConfigName(configurationName)) {
+                    tasks.push(this.createSwaConfigTask(workspaceFolder, configurationName));
+                } else {
+                    logSkipped(localize('skippedConfig', 'Skipped the SWA task for configuration {0} in "{1}" because its name can\'t be passed to a task. Rename it in {2} to use it.', JSON.stringify(configurationName), workspaceFolder.name, swaCliConfigFileName));
+                }
             });
 
             // if only one configuration present, it can be started with 'swa start'

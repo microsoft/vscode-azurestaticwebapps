@@ -9,7 +9,7 @@ import { CancellationToken, commands, debug, DebugConfiguration, DebugConfigurat
 import { buildPresets } from "../buildPresets/buildPresets";
 import { IBuildPreset } from '../buildPresets/IBuildPreset';
 import { getFolderContainingDbConfigFile } from "../cli/dab";
-import { areSupportedPaths, isSupportedConfigName } from "../cli/swaTaskArgs";
+import { areSupportedPaths, hasVariable, isSupportedConfigName, logSkipped } from "../cli/swaTaskArgs";
 import { tryGetStaticWebAppsCliConfig } from "../cli/tryGetStaticWebAppsCliConfig";
 import { validateSwaCliInstalled } from '../commands/cli/validateSwaCliInstalled';
 import { tryGetApiLocations } from '../commands/createStaticWebApp/tryGetApiLocations';
@@ -32,7 +32,7 @@ export class StaticWebAppDebugProvider implements DebugConfigurationProvider {
                 context.telemetry.measurements.configsCount = Object.entries(swaCliConfigFile?.configurations ?? []).length;
                 // Only offer configurations that SwaTaskProvider creates a matching preLaunchTask for
                 result.push(...Object.entries(swaCliConfigFile?.configurations ?? [])
-                    .filter(([name]) => isSupportedConfigName(name))
+                    .filter(([name, options]) => isSupportedConfigName(name) && this.isSupportedAppLocation(name, options.appLocation, folder))
                     .map(([name, options]) => this.createDebugConfiguration(name, options.appLocation, swaCliConfigFileName)));
             }
 
@@ -47,8 +47,9 @@ export class StaticWebAppDebugProvider implements DebugConfigurationProvider {
                     foundPresets.push(buildPreset);
 
                     const appLocation = path.relative(folder.uri.fsPath, appFolder.uri.fsPath);
-                    if (areSupportedPaths(appLocation, dbConfigDirPath)) {
-                        result.push(this.createDebugConfiguration(path.basename(appFolder.uri.fsPath), appLocation));
+                    const name = path.basename(appFolder.uri.fsPath);
+                    if (areSupportedPaths(appLocation, dbConfigDirPath) && !hasVariable(name)) {
+                        result.push(this.createDebugConfiguration(name, appLocation));
                     }
                 }
             });
@@ -111,6 +112,18 @@ export class StaticWebAppDebugProvider implements DebugConfigurationProvider {
 
             return debugConfiguration;
         });
+    }
+
+    /**
+     * `webRoot` includes the app location, and VS Code would resolve any variables in it.
+     */
+    private isSupportedAppLocation(configurationName: string, appLocation: string | undefined, folder: WorkspaceFolder): boolean {
+        if (!hasVariable(String(appLocation ?? ''))) {
+            return true;
+        }
+
+        logSkipped(localize('skippedDebugConfig', 'Skipped the debug configuration for "{0}" in "{1}" because "appLocation" in {2} contains "${".', configurationName, folder.name, swaCliConfigFileName));
+        return false;
     }
 
     private createDebugConfiguration(name: string, appLocation: string = '', postfix?: string): DebugConfiguration {
