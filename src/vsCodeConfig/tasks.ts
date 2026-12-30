@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { ShellExecution, ShellExecutionOptions, Task, TaskDefinition, workspace, WorkspaceConfiguration, WorkspaceFolder } from "vscode";
+import { ShellExecution, ShellExecutionOptions, ShellQuotedString, Task, TaskDefinition, workspace, WorkspaceConfiguration, WorkspaceFolder } from "vscode";
 import { shell, swa, swaWatchProblemMatcher } from "../constants";
 
 const tasksKey: string = 'tasks';
@@ -53,7 +53,7 @@ export interface ITaskOptions {
 }
 
 export class SwaShellExecution extends ShellExecution {
-    constructor(args: string[], options?: ShellExecutionOptions) {
+    constructor(args: (string | ShellQuotedString)[], options?: ShellExecutionOptions) {
         super(swa, args, options);
     }
 }
