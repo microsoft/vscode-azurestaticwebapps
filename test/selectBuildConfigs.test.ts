@@ -5,7 +5,7 @@
 
 import { createTestActionContext } from '@microsoft/vscode-azext-utils';
 import * as assert from 'assert';
-import { Position, Range, TextDocument, TextDocumentContentProvider, Uri, workspace } from 'vscode';
+import { MessageItem, Position, Range, TextDocument, TextDocumentContentProvider, Uri, workspace } from 'vscode';
 import { tryGetSelection } from '../src/commands/openYAMLConfigFile';
 import { BuildConfig } from '../src/tree/WorkflowGroupTreeItem';
 
@@ -17,6 +17,7 @@ interface ISelectBuildConfigTestCase {
         startChar: number;
         endChar: number;
     } | undefined;
+    expectedWarning?: string;
 }
 
 suite('Select Build Configurations in GitHub Workflow Files', () => {
@@ -36,9 +37,9 @@ suite('Select Build Configurations in GitHub Workflow Files', () => {
         { workflowIndex: 2, buildConfig: 'output_location', expectedSelection: { line: 8, startChar: 27, endChar: 40 } },
         { workflowIndex: 2, buildConfig: 'app_artifact_location', expectedSelection: undefined },
 
-        { workflowIndex: 3, buildConfig: 'api_location', expectedSelection: undefined },
-        { workflowIndex: 3, buildConfig: 'app_location', expectedSelection: undefined },
-        { workflowIndex: 3, buildConfig: 'output_location', expectedSelection: undefined },
+        { workflowIndex: 3, buildConfig: 'api_location', expectedSelection: undefined, expectedWarning: 'Multiple "api_location" workflow files were found in "3".' },
+        { workflowIndex: 3, buildConfig: 'app_location', expectedSelection: undefined, expectedWarning: 'Multiple "app_location" workflow files were found in "3".' },
+        { workflowIndex: 3, buildConfig: 'output_location', expectedSelection: undefined, expectedWarning: 'Multiple "output_location" workflow files were found in "3".' },
         { workflowIndex: 3, buildConfig: 'app_artifact_location', expectedSelection: undefined },
 
         { workflowIndex: 4, buildConfig: 'api_location', expectedSelection: { line: 30, startChar: 24, endChar: 39 } },
@@ -61,7 +62,15 @@ suite('Select Build Configurations in GitHub Workflow Files', () => {
         test(title, async () => {
             const uri: Uri = Uri.parse(`${scheme}:${testCase.workflowIndex}`);
             const configDocument: TextDocument = await workspace.openTextDocument(uri);
-            const selection: Range | undefined = await tryGetSelection(await createTestActionContext(), configDocument, testCase.buildConfig);
+            const context = await createTestActionContext();
+            const warnings: string[] = [];
+            // `TestUserInput` can only answer warnings that have buttons, and this one has none
+            context.ui.showWarningMessage = <T extends MessageItem>(message: string): Promise<T> => {
+                warnings.push(message);
+                return Promise.resolve({ title: '' } as T);
+            };
+
+            const selection: Range | undefined = await tryGetSelection(context, configDocument, testCase.buildConfig);
             let expectedSelection: Range | undefined;
 
             if (testCase.expectedSelection) {
@@ -71,6 +80,7 @@ suite('Select Build Configurations in GitHub Workflow Files', () => {
             }
 
             assert.ok(selection && expectedSelection && selection.isEqual(expectedSelection) || selection === expectedSelection, 'Actual and expected selections do not match');
+            assert.deepStrictEqual(warnings, testCase.expectedWarning ? [testCase.expectedWarning] : []);
         });
     }
 });
